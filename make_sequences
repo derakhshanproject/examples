@@ -1,0 +1,50 @@
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from iot_preprocess import make_sequence_dataset
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build LSTM-ready sequences (X,y) from IoT CSV.")
+    parser.add_argument("input", type=str, help="Path to input CSV (time-sorted)")
+    parser.add_argument("output", type=str, help="Path to output .npz file (X,y) or parquet")
+    parser.add_argument("--features", nargs="*", default=None, help="Feature columns (default: all numeric)")
+    parser.add_argument("--targets", nargs="*", default=None, help="Target columns (default: first feature)")
+    parser.add_argument("--window", type=int, required=True, help="Window size k")
+    parser.add_argument("--horizon", type=int, default=1, help="Prediction horizon (default: 1)")
+    parser.add_argument("--stride", type=int, default=1, help="Stride between windows (default: 1)")
+    parser.add_argument("--y-seq", action="store_true", help="Output y as a sequence of length horizon")
+    parser.add_argument("--no-dropna", dest="dropna", action="store_false", help="Keep samples with NaNs")
+    parser.add_argument("--timestamp", type=str, default=None, help="Optional timestamp column to sort ascending")
+    parser.set_defaults(dropna=True)
+
+    args = parser.parse_args()
+
+    df = pd.read_csv(args.input)
+    if args.timestamp and args.timestamp in df.columns:
+        df = df.sort_values(args.timestamp).reset_index(drop=True)
+
+    X, y = make_sequence_dataset(
+        df,
+        feature_columns=args.features,
+        target_columns=args.targets,
+        window_size=args.window,
+        horizon=args.horizon,
+        stride=args.stride,
+        y_sequence=args.y_seq,
+        dropna=args.dropna,
+        return_index=False,
+    )
+
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Save as compressed NumPy
+    np.savez_compressed(out, X=X, y=y)
+
+
+if __name__ == "__main__":
+    main()
+
